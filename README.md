@@ -23,6 +23,10 @@ byte-for-byte identically). It implements the line protocol directly.
   the span. Early in the window the span is whatever history exists (at
   least 4 closes), so the bot can act well before 20 bars have printed —
   important because the scored window is only 72 bars with no warm-up.
+  Short-span scores are shrunk toward zero by span/(span+4) (0.50 at span
+  4, 0.83 at span 20), so early, noisy estimates must clear a higher
+  effective bar; relative weights are unchanged, only the entry gate
+  tightens where the evidence is thinnest.
 - **Selection and sizing.** Only symbols scoring above z = 0.35 are held,
   at most the top five, weighted in proportion to score and capped at 24%
   of equity each (harness cap: 25%).
@@ -37,7 +41,7 @@ byte-for-byte identically). It implements the line protocol directly.
   buying for 24 bars if equity falls 15% from its peak, keeping drawdown
   well inside the 25% guardrail.
 - **Fee awareness.** Rebalances happen only every 12 bars and only when a
-  weight is at least 5 points of equity from target, because each side of
+  weight is at least 6 points of equity from target, because each side of
   a trade pays fee + slippage (15 bps modelled). Buys are funded from cash
   on hand only, since same-reply sells do not fund buys in this harness.
 - **Guardrail floor.** If fewer than 8 trades have filled by bar 44,
@@ -55,7 +59,7 @@ the bot ran twice with identical action logs):
 
 | | Net PnL | Return | Max drawdown | Trades |
 | --- | ---: | ---: | ---: | ---: |
-| This bot | −$45.62 | −0.46% | 1.48% | 26 |
+| This bot | −$43.67 | −0.44% | 1.46% | 28 |
 | Buy-and-hold baseline | −$869.34 | −8.69% | 10.92% | 7 |
 
 The dev window is a broad downtrend, so most of the margin comes from

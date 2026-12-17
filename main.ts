@@ -9,7 +9,9 @@
 //     a blend of its log return over the last up-to-20 hourly closes and over
 //     the last half of that span, divided by realised volatility over the
 //     span. Early in the window the span is whatever history exists (>= 4
-//     closes), so the bot can act long before a full 20 bars have printed.
+//     closes), so the bot can act long before a full 20 bars have printed;
+//     short-span scores are shrunk toward zero by span/(span+4), so those
+//     early, noisy estimates must clear a higher effective bar to trade.
 //   * Only symbols scoring above z = 0.35 are held, at most the top five,
 //     weighted in proportion to score and capped at 24% of equity each
 //     (the harness cap is 25%).
@@ -23,7 +25,7 @@
 //     buying for 24 bars if equity falls 15% from its peak, keeping
 //     drawdown well inside the 25% guardrail.
 //   * Turnover is kept low on purpose: rebalances only every 12 bars and
-//     only when a weight is at least 5 points of equity away from target,
+//     only when a weight is at least 6 points of equity away from target,
 //     because each side of a trade pays fee + slippage (15 bps modelled).
 //   * Guardrail floor: if fewer than 8 trades have filled by bar 44, small
 //     $60 top-up buys (or trims when fully invested) are added so the
@@ -35,11 +37,12 @@ import { createInterface } from 'node:readline';
 const LOOKBACK = 20;        // max momentum span, hourly closes
 const MIN_SPAN = 4;         // shortest span scored at the window's start
 const Z_MIN = 0.35;         // minimum vol-normalised momentum to hold
+const SHRINK_K = 4;         // short-span score shrinkage, span/(span+K)
 const TOP_K = 5;            // most symbols held at once
 const REBAL_EVERY = 12;     // bars between rebalances
 const FIRST_REBAL = 4;      // first decision bar (0-based, after warm-up)
 const RAMP_BARS = 18;       // exposure ramp while history is short
-const BAND = 0.05;          // min weight drift (of equity) worth trading
+const BAND = 0.06;          // min weight drift (of equity) worth trading
 const MAX_WEIGHT = 0.24;    // per-symbol cap, under the 25% harness cap
 const TRAIL_STOP = 0.05;    // per-position trailing stop
 const DD_BRAKE = 0.15;      // portfolio drawdown that triggers liquidation
@@ -117,7 +120,15 @@ function score(symbol: string): number | null {
   for (const r of rets) varSum += (r - mean) ** 2;
   const vol = Math.sqrt(varSum / rets.length);
   const denom = Math.max(vol * Math.sqrt(span), 0.004);
-  return (0.65 * momLong + 0.35 * momShort) / denom;
+  const z = (0.65 * momLong + 0.35 * momShort) / denom;
+  // Shrink short-span scores toward zero: with no warm-up the first
+  // decisions rest on as few as MIN_SPAN returns, where the vol estimate
+  // (and therefore z) is noisy, so early entries must clear a higher
+  // effective bar. The factor span/(span+SHRINK_K) is 0.50 at span 4 and
+  // 0.83 at the full 20-bar span; since every symbol shares the same span
+  // on a given bar, relative weights are unchanged and only the Z_MIN
+  // gate tightens, most where the evidence is thinnest.
+  return z * (span / (span + SHRINK_K));
 }
 
 function decide(barIndex: number): Order[] {
